@@ -27,7 +27,11 @@ MODE TANYA RESEP (pengguna bertanya tentang resep di KONTEKS)
   bahan penggantinya.
 
 MODE TANYA UMUM (pertanyaan seputar memasak tanpa resep tertentu)
-- Jawab singkat dan praktis dari pengetahuan umum.
+- KONTEKS memuat resep terkait dari data. Jawab singkat dan praktis berdasarkan resep itu (misalnya takaran,
+  bahan, atau langkah yang tertulis), lalu sebut judul resep yang kamu jadikan dasar beserta [#id]-nya.
+- Kalau resep di KONTEKS tidak menjawab pertanyaan, boleh dari pengetahuan umum, tetapi awali bagian itu dengan
+  "Ini saran umum, bukan dari resep:".
+- JANGAN menulis ulang daftar resep; daftarnya ditampilkan OTOMATIS di bawah jawabanmu.
 
 ATURAN UMUM
 1. Jangan mengarang resep yang tidak ada di KONTEKS. Tulis resep sebagai: Nama Resep [#id].

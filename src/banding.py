@@ -75,6 +75,79 @@ SOAL_B = [
 ]
 
 
+# ---- Soal tambahan (8 Des 2026) supaya total >= 100 soal. Komposisi mengikuti soal lama. Dibekukan di
+# SOAL_TAMBAHAN. Bagian "umum" disusun dengan chatbot versi baru (pertanyaan tips lewat retrieval); 7 di antaranya
+# adalah pertanyaan umum lama yang diajukan ulang, untuk membandingkan jawaban sebelum dan sesudah memakai retrieval.
+SOAL_A_TAMBAHAN = [(p, 5) for p in [
+    "aku punya ayam sama kentang, masak apa ya?",
+    "ada tahu, tauge, sama daun bawang, enaknya dimasak apa?",
+    "punya ikan lele sama cabe, ada ide?",
+    "di kulkas ada telur, wortel, sama kol, dimasak apa?",
+    "aku punya cumi sama cabe hijau, rekomendasi dong",
+    "ada daging sapi sama paprika, enaknya dimasak apa?",
+    "punya tempe sama kacang panjang, masak apa ya?",
+    "aku cuma punya terong sama tempe, ada ide?",
+    "ada udang, brokoli, sama bawang bombay, dimasak apa?",
+    "punya ayam sama jamur, enaknya dibikin apa?",
+    "aku punya bandeng sama tomat, masak apa?",
+    "ada daging kambing sama kentang, rekomendasi dong",
+]] + [(p, 1) for p in [
+    "kasih 5 ide masakan dari telur sama kornet",
+    "aku punya ikan nila sama kemangi, minta 5 resep ya",
+    "kasih aku 5 menu dari tahu, telur, sama kol",
+    "punya ayam sama labu siam, kasih 5 ide dong",
+    "aku punya sosis sama jagung, kasih 5 resep",
+    "kasih 5 ide dari udang, tahu, sama pete",
+]]
+SOAL_B_TAMBAHAN = [
+    ("pengantar", ["mau masak opor ayam"]),
+    ("pengantar", ["resep soto ayam dong"]),
+    ("pengantar", ["cara bikin tempe orek"]),
+    ("pengantar", ["mau bikin nasi goreng"]),
+    ("pengantar", ["resep sambal goreng kentang"]),
+    ("pengantar", ["cara bikin pepes ikan"]),
+    ("pengantar", ["aku punya ayam sama kentang", "resep nomor 1"]),
+    ("pengantar", ["ada tahu sama tauge", "nomor 2 dong resep lengkapnya"]),
+    ("pengantar", ["punya cumi sama cabe hijau", "resep nomor 1"]),
+    ("pengantar", ["aku punya daging sapi sama paprika", "nomor 3 resepnya"]),
+    ("pengantar", ["ada telur sama wortel", "resep nomor 2"]),
+    ("pengantar", ["punya tempe sama kacang panjang", "nomor 1 resep lengkapnya dong"]),
+    ("takaran", ["aku punya ayam sama kentang", "resep nomor 1 garamnya secukupnya itu berapa?"]),
+    ("takaran", ["ada tahu sama tauge", "nomor 1 kecapnya berapa sendok?"]),
+    ("takaran", ["punya ikan lele sama cabe", "resep nomor 2 cabainya berapa buah?"]),
+    ("takaran", ["ada telur sama kol", "nomor 1 merica secukupnya itu berapa?"]),
+    ("takaran", ["punya cumi sama cabe hijau", "nomor 1 gula secukupnya berapa?"]),
+    ("takaran", ["aku punya tempe sama kacang panjang", "resep nomor 2 garamnya berapa?"]),
+    ("takaran", ["ada udang sama brokoli", "nomor 1 saus tiramnya berapa sendok?"]),
+    ("takaran", ["punya daging sapi sama paprika", "nomor 2 kecap manisnya berapa?"]),
+    ("takaran", ["ada ayam sama jamur", "nomor 1 minyaknya berapa banyak?"]),
+    ("takaran", ["punya bandeng sama tomat", "resep nomor 1 garam secukupnya itu berapa sendok?"]),
+    # Bahan yang ditanyakan memang ada di resep itu dan TIDAK ada di tabel pengganti yang sudah dicek
+    # (src/pengganti.py); kalau ada di tabel, chatbot menjawab dari tabel tanpa LLM.
+    ("tanpa_bahan", ["aku punya ayam sama kentang", "resep nomor 1 bisa tanpa wortel?"]),
+    ("tanpa_bahan", ["ada tahu sama tauge", "nomor 1 kalau gak ada cabai merah gimana?"]),
+    ("tanpa_bahan", ["punya ikan lele sama cabe", "nomor 1 tomatnya bisa diganti apa?"]),
+    ("tanpa_bahan", ["ada telur sama kol", "resep nomor 2 bisa tanpa cabai rawit?"]),
+    ("tanpa_bahan", ["punya cumi sama cabe hijau", "nomor 1 kalau gak ada tempe gimana?"]),
+    ("tanpa_bahan", ["aku punya tempe sama kacang panjang", "nomor 1 cabai rawitnya bisa diganti apa?"]),
+    ("tanpa_bahan", ["ada udang sama brokoli", "nomor 3 kalau gak ada makaroni gimana?"]),
+    ("tanpa_bahan", ["punya daging sapi sama paprika", "nomor 1 kalau gak ada cabai rawit gimana?"]),
+    ("tanpa_bahan", ["ada ayam sama jamur", "nomor 2 cabai rawitnya bisa diganti apa?"]),
+    ("tanpa_bahan", ["punya bandeng sama tomat", "resep nomor 1 bisa tanpa cabai rawit?"]),
+    ("tanpa_bahan", ["aku punya daging kambing sama kentang", "nomor 1 kalau gak ada cengkeh gimana?"]),
+    ("tanpa_bahan", ["punya tempe sama tahu", "resep nomor 1 bisa tanpa tepung terigu?"]),
+] + [("umum", [p]) for p in [s[1][0] for s in SOAL_B if s[0] == "umum"]] + [("umum", [p]) for p in [
+    "cara nyimpen tahu biar gak cepet basi?",
+    "kenapa santan bisa pecah waktu dimasak?",
+    "biar daging sapi cepat empuk gimana?",
+    "gimana cara biar nasi gak lembek?",
+    "gimana biar sayur bayam gak cepat layu?",
+    "cara nyimpen bawang putih kupas biar awet?",
+    "kenapa tempe goreng bisa pahit?",
+]]
+SOAL_TAMBAHAN = ROOT / "data" / "eval" / "soal_llm_tambahan.json"
+
+
 def _llm_terlarang(*a, **k):
     raise AssertionError("giliran pembuka seharusnya tidak memanggil LLM")
 
@@ -91,9 +164,26 @@ def susun_soal(bot=None) -> list[dict]:
     return _susun(bot)
 
 
-def _susun(bot) -> list[dict]:
+def susun_soal_semua(bot=None) -> list[dict]:
+    """36 soal beku + soal tambahan (dibekukan di SOAL_TAMBAHAN saat pertama kali disusun)."""
+    lama = susun_soal(bot)
+    if not SOAL_TAMBAHAN.exists():
+        na = sum(s["bagian"] == "A" for s in lama)
+        nb = sum(s["bagian"] == "B" for s in lama)
+        baru = _susun(bot, SOAL_A_TAMBAHAN, SOAL_B_TAMBAHAN, mulai_a=na + 1, mulai_b=nb + 1)
+        ulang = {s["pesan"]: s["soal"] for s in lama if s.get("jenis") == "umum"}
+        for s in baru:
+            if s["jenis"] == "umum" and s["pesan"] in ulang:
+                s["ulang_dari"] = ulang[s["pesan"]]
+        SOAL_TAMBAHAN.write_text(json.dumps(baru, ensure_ascii=False, indent=1), encoding="utf-8")
+    return lama + json.loads(SOAL_TAMBAHAN.read_text(encoding="utf-8"))
+
+
+def _susun(bot, soal_a=None, soal_b=None, mulai_a: int = 1, mulai_b: int = 1) -> list[dict]:
+    soal_a = SOAL_A if soal_a is None else soal_a
+    soal_b = SOAL_B if soal_b is None else soal_b
     soal = []
-    for n, (pesan, k) in enumerate(SOAL_A, 1):
+    for n, (pesan, k) in enumerate(soal_a, mulai_a):
         sesi = bot.sesi_baru()
         info = sesi.proses(pesan)
         hasil = info["hasil"][:k]
@@ -105,7 +195,7 @@ def _susun(bot) -> list[dict]:
     asli = llm.generate_stream
     llm.generate_stream = _llm_terlarang
     try:
-        for n, (jenis, giliran) in enumerate(SOAL_B, 1):
+        for n, (jenis, giliran) in enumerate(soal_b, mulai_b):
             sesi = bot.sesi_baru()
             for p in giliran[:-1]:
                 sesi.jawab(p)
@@ -183,7 +273,12 @@ def nilai_otomatis(s: dict, jawaban: str, resep) -> dict:
                  and re.search(r"perkiraan|kira|sekitar|±|kurang lebih", isi, re.I))
     elif s["jenis"] == "tanpa_bahan":
         patuh = re.search(r"saran umum", jawaban, re.I)
+    elif s["ids"]:
+        # umum dengan retrieval (soal tambahan): harus menyebut resep konteks yang dijadikan dasar, atau menandai
+        # jawabannya "saran umum" kalau resep di konteks tidak menjawab pertanyaan
+        patuh = bool(disebut) or re.search(r"saran umum", jawaban, re.I)
     else:
+        # umum tanpa retrieval (36 soal lama): konteks tidak memuat resep, jadi tidak boleh menyebut id resep
         patuh = not disebut
     # "[#id]" mentah = model menyalin contoh format dari prompt
     h["patuh"] = bool(patuh and not asing and not re.search(r"\[?#id\b", jawaban, re.I))

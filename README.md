@@ -36,16 +36,20 @@ pesan pengguna
 perbaikan ejaan → pemahaman pesan (aturan) → normalisasi nama bahan
    │
    ▼
-BM25 (14.942 resep) → saring preferensi dan alergi → re-rank
+tentang masakan? ── tidak ──→ jawaban tetap (menolak dengan sopan)
+   │ ya
+   ▼
+retrieval BM25 (14.942 resep) → saring preferensi dan alergi
    │
-   ├── daftar ide dan isi resep ........ disusun kode langsung dari data
-   └── pembuka resep, jawaban pertanyaan ... ditulis LLM dengan resep sebagai konteks
+   ├── daftar ide ........................ re-rank kelengkapan bahan, disusun kode (template)
+   ├── bahan pengganti yang ada di tabel . dijawab dari tabel pengganti bersumber
+   └── resep, pertanyaan, tips ........... resep masuk ke prompt, LLM menulis jawaban
    │
    ▼
-validasi → jawaban
+validasi id resep → jawaban
 ```
 
-Daftar resep tidak ditulis LLM karena model lokal terbukti kadang mengarang resep.
+Semua pertanyaan tentang masakan melewati retrieval, termasuk tips memasak (tiga resep terkait menjadi konteks). Daftar resep tidak ditulis LLM karena pada soal jebakan model lokal sering menambahkan resep di luar konteks.
 
 ## Cara menjalankan
 
@@ -152,25 +156,33 @@ Daftar resep dari bahan tetap bisa dipakai walaupun LLM mati.
 
 ## Hasil
 
-**Retrieval** (61 pertanyaan template, 14.942 resep):
+**Retrieval: 9 model** (102 pertanyaan template, label relevan diperiksa anggota kelompok, teks ternormalisasi):
 
-| Metode | MRR tanpa normalisasi (teks bersih) | MRR dengan normalisasi |
-|---|---|---|
-| **BM25** | 0,732 | **0,862** |
-| TF-IDF | 0,594 | 0,722 |
-| Embedding (multilingual-e5-small) | 0,277 | 0,372 |
-
-Normalisasi nama bahan menaikkan MRR secara signifikan pada ketiga metode (Wilcoxon, p < 0,05). Data uji dibuat dari template dan bergantung pada kamus yang sama.
-
-**Perbandingan LLM** (36 soal, penilaian otomatis; isi jawaban 24 soal dinilai dengan LLM-as-a-judge):
-
-| Model | Patuh aturan | Isi benar | Median waktu |
+| Jenis | Model | MRR | nDCG@10 |
 |---|---|---|---|
-| gemini-3.5-flash-lite | 36/36 | 23/24 | 4,0 detik |
-| gemma3:4b | 25/36 | 16/24 | 4,9 detik |
-| qwen2.5:7b | 21/36 | 15/24 | 6,8 detik |
+| Sparse | TF-IDF | 0,706 | 0,448 |
+| Sparse | **BM25** (dipakai chatbot) | 0,860 | 0,663 |
+| Sparse | BM25+ | **0,935** | **0,804** |
+| Dense | multilingual-e5-small | 0,395 | 0,201 |
+| Dense | multilingual-e5-base | 0,335 | 0,160 |
+| Dense | BGE-M3 | 0,592 | 0,338 |
+| Hybrid | BM25 + e5-small (RRF) | 0,796 | 0,498 |
+| Hybrid | BM25 + e5-small (skor berbobot) | 0,793 | 0,533 |
+| Hybrid | BM25 + BGE-M3 (RRF) | 0,839 | 0,574 |
 
-**Uji pendahuluan oleh anggota kelompok** (6 pertanyaan, 109 resep, 1 penilai): chatbot memperoleh nDCG@5 tertinggi (0,588), tetapi perbedaannya belum signifikan (Friedman, p = 0,172).
+Normalisasi nama bahan menaikkan MRR secara signifikan pada TF-IDF, BM25, dan embedding (Wilcoxon, p < 0,01). Chatbot tetap memakai BM25: BM25+ mengangkat resep berbahan banyak (bahan kurang 4,37 vs 3,94; p < 0,001), dan setelah re-rank keduanya tidak berbeda signifikan. BM25+ diimplementasikan ulang sesuai Lv & Zhai (2011) karena versi `rank_bm25` menambahkan delta ke semua dokumen. Data uji dibuat dari template dan relevansinya bergantung pada kamus yang sama.
+
+**Perbandingan LLM** (102 soal; kepatuhan dinilai otomatis, isi 72 soal dinilai manusia secara buta):
+
+| Model | Patuh aturan | Isi benar (manusia) | Skor isi (0–3) | Median waktu |
+|---|---|---|---|---|
+| gemini-3.5-flash-lite | 100/102 | 68/72 | 2,80 | 2,4 detik |
+| gemma3:4b | 74/102 | 52/72 | 2,45 | 4,5 detik |
+| qwen2.5:7b | 54/102 | 46/72 | 2,39 | 7,0 detik |
+
+Aplikasi memakai gemma3:4b karena berjalan lokal (pesan tidak dikirim ke pihak luar, tanpa kuota API, bisa tanpa internet).
+
+**Uji pengguna** (70 pertanyaan tulisan anggota kelompok, 1.248 resep, 1 penilai, buta): chatbot memperoleh nDCG@5 tertinggi (0,706) di antara tujuh sistem (Friedman, p < 0,001).
 
 ## Struktur folder
 
@@ -193,7 +205,8 @@ src/
   llm.py                Ollama, Gemini, Claude
   banding.py            perbandingan LLM
 notebooks/              01 EDA sampai 08 evaluasi re-rank
-scripts/                unduh dan persiapan data, uji manual, hitung batas
+scripts/                unduh dan persiapan data, eksperimen retrieval 9 model,
+                        perbandingan LLM, data uji tambahan, halaman penilaian manual
 data/
   processed/            data resep bersih
   kamus_bahan.csv       kamus normalisasi (481 entri)
@@ -216,9 +229,10 @@ Cache embedding dibuat otomatis oleh notebook yang membutuhkannya. `notebooks/06
 ## Keterbatasan
 
 - Data resep berasal dari Cookpad (2018) dan berpusat pada ayam, sapi, kambing, ikan, udang, tahu, tempe, dan telur. Resep dari bahan lain sedikit.
-- Jawaban tips umum ditulis LLM tanpa retrieval dan bisa keliru.
+- Pertanyaan tips memakai resep terkait sebagai konteks, tetapi resep yang terambil kadang hanya berkaitan sebagian, sehingga jawabannya tetap bisa keliru.
+- Pemahaman pesan memakai aturan: pertanyaan takaran yang menyebut nama masakan (mis. "lagi masak soto ayam, garamnya seberapa?") kadang dibaca sebagai daftar bahan.
 - Penyaringan alergi belum lengkap. Selalu periksa sendiri bahan resepnya; chatbot ini bukan sumber informasi medis.
-- Sebagian evaluasi masih kecil (satu penilai, enam pertanyaan) dan sebagian memakai LLM-as-a-judge.
+- Uji pengguna dan penilaian isi LLM masing-masing dinilai oleh satu anggota kelompok. File penilaian yang memuat nama penilai tidak diunggah.
 
 ## Sumber data
 

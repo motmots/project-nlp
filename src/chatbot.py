@@ -36,6 +36,11 @@ from .kepentingan import Kepentingan
 from .peran import OPSIONAL, UTAMA, buat_peran
 from .retrieval import BM25Retriever, token_norm
 
+N_KONTEKS_UMUM = 3  # jumlah resep terkait yang diberikan ke LLM untuk pertanyaan masak umum
+# kata yang ada di hampir semua pertanyaan/judul, jadi tidak menandakan resep yang relevan
+KATA_UMUM = {"masak", "masakan", "memasak", "buat", "bikin", "membuat", "resep", "cara", "kak", "dong", "gimana",
+             "bagaimana", "enak", "mau", "pengen", "ingin", "yang", "biar", "agar", "supaya", "tips", "simpel", "mudah"}
+
 JAWABAN_KESEHATAN = ("Maaf, aku tidak bisa membantu soal obat, penyakit, atau informasi gizi dan kesehatan. "
                      "Untuk itu sebaiknya tanyakan ke dokter atau tenaga kesehatan ya. "
                      "Kalau soal masak, aku siap bantu: sebutkan bahan yang kamu punya atau masakan yang ingin dibuat.")
@@ -295,15 +300,15 @@ class Sesi:
             teks = pengganti.jawaban(*tp)
             if teks:
                 return info | {"intent": dialog.UMUM, "intro": teks, "kartu": ""}
-            return info | {"intent": dialog.UMUM, "konteks": "MODE: TANYA UMUM"}
+            return self._tanya_umum(info, pesan)
 
         # 3b. Pertanyaan tips umum yang menyebut bahan ("cara nyimpen tempe biar awet?", "kenapa santan pecah?")
-        #     -> bukan cari resep
+        #     -> bukan daftar ide, tetapi tetap dijawab dari resep terkait (lihat _tanya_umum)
         if dialog.tanya_umum(pesan):
-            return info | {"intent": dialog.UMUM, "konteks": "MODE: TANYA UMUM"}
+            return self._tanya_umum(info, pesan)
         if re.search(r"\b(simpan|nyimpen|menyimpan|disimpan|awet|tahan lama|basi|beku|freezer|kulkasin)\b", t) \
                 and not re.search(dialog.POLA_PERTANYAAN_BARU, t):
-            return info | {"intent": dialog.UMUM, "konteks": "MODE: TANYA UMUM"}
+            return self._tanya_umum(info, pesan)
 
         # 4. "aku gaada saus tiram" / "ga punya mentega, adanya margarin"
         punya_gantinya = len(dimiliki) <= 2 and re.search(
@@ -367,7 +372,7 @@ class Sesi:
             return self._daftar_ide(info, k)
 
         # 7. Pertanyaan masak umum ("cara menyimpan tempe biar awet?")
-        return info | {"intent": dialog.UMUM, "konteks": "MODE: TANYA UMUM"}
+        return self._tanya_umum(info, pesan)
 
     def _daftar_ide(self, info: dict, k: int, lagi: bool = False) -> dict:
         """Ide tanpa bahan: resep mudah dengan bahan sedikit. Murah = tempe/tahu/telur (data tidak memuat harga)."""
@@ -467,6 +472,44 @@ class Sesi:
                        "konteks": self._konteks_resep(utama, "PENGANTAR RESEP"),
                        "resep_md": prompt.render_resep(utama, b.resep, b.fitur),
                        "kartu": (kartu + "\n\n" + prompt.PENUTUP_DAFTAR) if kartu else ""}
+
+    def _tanya_umum(self, info: dict, pesan: str) -> dict:
+        """Pertanyaan masak umum ("garam soto ayam seberapa?", "biar tempe orek awet gimana?").
+
+        Tetap lewat retrieval: BM25 mengambil resep terkait (termasuk resep yang isinya tips) sebagai konteks, lalu LLM
+        menjawab berdasarkan resep itu dan menyebut [#id] yang dipakai. Hanya pesan di luar topik yang tidak lewat RAG.
+        Kalau tidak ada resep yang memuat bahan yang ditanyakan, LLM diminta menandai jawabannya sebagai saran umum."""
+        b = self.bot
+        dimiliki, dihindari = ekstrak_bahan(pesan)
+        kunci = {x for x in (*dimiliki, *dihindari) if x not in BAHAN_POKOK}
+        kata = dialog._kata_judul(pesan) - KATA_UMUM
+        ids = []
+        for i, s in b.retriever.search(pesan, 40):
+            if s <= 0 or len(ids) == N_KONTEKS_UMUM:
+                break
+            # resep harus memuat bahan yang ditanyakan; kalau tidak ada bahan, judulnya harus berbagi kata dengan pesan
+            relevan = kunci & b.bahan_semua(i) if kunci else kata & dialog._kata_judul(b.resep.at[i, "judul"])
+            if self._memuat_dihindari(i) or not relevan:
+                continue
+            ids.append(i)
+        baris = ["MODE: TANYA UMUM"]
+        if ids:
+            baris.append("Resep terkait dari data. Jadikan dasar jawaban, lalu sebut judul resep yang kamu pakai beserta "
+                         "id-nya, ditulis persis seperti di daftar ini.")
+            for i in ids:
+                r = b.resep.loc[i]
+                baris += ["", f"{str(r['judul']).strip()} [#{i}]", f"Bahan: {r['bahan']}",
+                          f"Langkah: {prompt._ringkas(r['langkah'], 6)}"]
+        else:
+            baris.append("(Tidak ada resep terkait di data. Jawab dari pengetahuan umum dan awali dengan "
+                         "\"Ini saran umum, bukan dari resep:\".)")
+        self._catat(ids)
+        self.resep_dibahas = None
+        kartu = prompt.kartu_daftar([{"id": i} for i in ids], b.resep, b.fitur, "judul",
+                                    judul="Resep yang jadi dasar jawaban ini") if ids else ""
+        if kartu:
+            kartu += "\n\n_Ketik nomornya kalau mau lihat resep lengkapnya._"
+        return info | {"intent": dialog.UMUM, "konteks": "\n".join(baris), "konteks_ids": ids, "kartu": kartu}
 
     def _tanya(self, info: dict, rid: int, mode: str) -> dict:
         self.resep_dibahas = rid
@@ -633,7 +676,20 @@ class Sesi:
                 potongan.append(aman)
                 yield aman
             else:
+                # model kecil kadang mengulang baris "MODE: ..." dari konteks; awal jawaban ditahan dulu supaya bisa dibuang
+                awal, lolos = "", False
                 for p in llm.generate_stream(prompt.SYSTEM, self._pesan_llm(info)):
+                    if not lolos:
+                        awal += p
+                        if len(awal) < 40 and "\n" not in awal:
+                            continue
+                        p, lolos = re.sub(r"^\s*MODE:[^\n]*\n?", "", awal).lstrip(), True
+                        if not p:
+                            continue
+                    potongan.append(p)
+                    yield p
+                if not lolos and awal:
+                    p = re.sub(r"^\s*MODE:[^\n]*\n?", "", awal).lstrip()
                     potongan.append(p)
                     yield p
             if info.get("resep_md"):
