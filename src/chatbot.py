@@ -30,9 +30,9 @@ import pandas as pd
 
 from . import ROOT, dialog, llm, pengganti, prompt
 from .bahan_app import TERLALU_UMUM, rapikan_tampilan
-from .normalisasi import BAHAN_POKOK, ekstrak_bahan, normalisasi
+from .normalisasi import BAHAN_POKOK, ekstrak_bahan, muat_kamus, normalisasi
 from .ejaan import Ejaan
-from .kepentingan import Kepentingan
+from .kepentingan import UMUM, Kepentingan
 from .peran import OPSIONAL, UTAMA, buat_peran
 from .retrieval import BM25Retriever, token_norm
 
@@ -47,7 +47,7 @@ JAWABAN_KESEHATAN = ("Maaf, aku tidak bisa membantu soal obat, penyakit, atau in
 JAWABAN_LUAR_TOPIK = ("Maaf, aku cuma bisa membantu seputar masak-memasak. 🙏 "
                       "Coba sebutkan bahan yang ada di dapurmu (misalnya \"aku punya tempe sama kecap\") "
                       "atau masakan yang ingin kamu buat (misalnya \"mau masak ayam goreng mentega\").")
-JAWABAN_SAPA = ("Halo! Aku Asisten Dapur. 👋 Sebutkan bahan yang kamu punya (misalnya \"aku punya ayam, kecap, "
+JAWABAN_SAPA = ("Halo! Aku Resepin. 👋 Sebutkan bahan yang kamu punya (misalnya \"aku punya ayam, kecap, "
                 "sama kentang\") atau masakan yang ingin kamu buat, nanti aku carikan resepnya.")
 JAWABAN_TERIMA_KASIH = "Sama-sama! Selamat memasak, semoga hasilnya enak. 😊 Kalau butuh ide lagi, tinggal tanya ya."
 POLA_DETAIL = r"\b(resep\w*|lengkap\w*|cara (bikin|buat|masak|membuat)\w*|caranya|langkah\w*|bikinnya|masaknya)\b"
@@ -58,6 +58,23 @@ POLA_TAKARAN = r"\b(berapa|secukupnya|takaran\w*|sendok|gram|seberapa|banyaknya)
 MEREK = {r"sun ?kara|santan kara|\bkara\b": "santan", r"\bbango\b": "kecap manis", r"blue ?band|palmia": "margarin",
          r"\bsaori\b": "saus tiram", r"\bsasa\b|masako|royco|\bajinomoto\b": "penyedap"}
 # Bahan lain yang biasanya mengandung bahan pemicu alergi
+def umum_dihindari(t: str, dihindari: list[str]) -> list[str]:
+    """Kata umum yang ditulis polos ("gak pake kecap", bukan "kecap asin") -> semua jenisnya (lihat UMUM)."""
+    kamus, w = muat_kamus(), t.split()
+    for i, x in enumerate(w):
+        u = "cabai" if x == "cabe" else x
+        if u not in UMUM or UMUM[u] not in dihindari:
+            continue
+        # "kecap asin", "daging sapi", "cabe ijo": jenisnya disebut, jadi tidak diubah
+        pasangan = [f"{x} {w[i + 1]}" if i + 1 < len(w) else "", f"{w[i - 1]} {x}" if i else ""]
+        if any(p in kamus for p in pasangan) or (u == "cabai" and i + 1 < len(w) and w[i + 1] in ("ijo", "keriting", "besar")):
+            continue
+        dihindari = [u if y == UMUM[u] else y for y in dihindari]
+    return list(dict.fromkeys(dihindari))
+
+
+KATA_JUDUL_UMUM = {"dan", "ala", "yang", "resep", "enak", "buat", "bikin", "cara", "with", "and", "the", "simple",
+                   "mudah", "praktis", "spesial", "special", "super", "sederhana", "rumahan", "khas", "versi", "untuk"}
 TURUNAN = {"udang": ("udang", "terasi", "ebi", "petis", "kerupuk", "saus tiram"),
            "telur": ("telur puyuh", "kuning telur", "putih telur", "mayones"),
            "telur ayam": ("telur", "kuning telur", "putih telur", "mayones"),
@@ -97,6 +114,9 @@ class Chatbot:
         # Metode terbaik dari notebook 04: BM25 dengan normalisasi, dokumen = judul + bahan_norm
         dok = (self.resep["judul"] + " " + self.resep["bahan_norm"].fillna("")).tolist()
         self.retriever = BM25Retriever(token_norm).fit(dok)
+        # Kata yang sering muncul di judul (rendang, opor, seblak, ...): "cara bikin rendang" = topik masak
+        kata = Counter(w for s in self.resep["judul"].str.lower() for w in set(re.findall(r"[a-z]{3,}", s)))
+        self.kata_judul = {w for w, n in kata.items() if n >= 5} - KATA_JUDUL_UMUM
 
     def bahan_semua(self, rid: int) -> frozenset[str]:
         """Semua bahan yang disebut resep: daftar bahan ternormalisasi, ditambah yang tertulis di judul, baris bahan, dan
@@ -117,7 +137,7 @@ class Chatbot:
         """Bahan di resep rid yang sama dengan bahan (turunan=True: termasuk yang biasanya mengandungnya)."""
         ada = self.bahan_semua(rid)
         kata = set(bahan.split())
-        hasil = [x for x in ada if x == bahan or (len(kata) == 1 and turunan and bahan in x.split())]
+        hasil = [x for x in ada if x == bahan or (len(kata) == 1 and (turunan or bahan in UMUM) and bahan in x.split())]
         if turunan:
             hasil += [a for x in TURUNAN.get(bahan, ()) for a in ada if f" {x} " in f" {a} " and a not in hasil]
         if not hasil and re.search(rf"\b{re.escape(bahan)}\b", " ".join(str(self.resep.at[rid, k]) for k in ("judul", "bahan", "langkah")).lower()):
@@ -140,6 +160,33 @@ class Sesi:
         self.resep_dibahas: int | None = None
         self.riwayat: list[dict] = []
         self.pref = dialog.preferensi("")
+
+    # ------------------------------------------------------------ simpan/muat (server tanpa state, mis. Vercel)
+    DISIMPAN = ("bahan", "dihindari", "alergi", "mode", "kata_judul", "resep_terakhir", "ditampilkan",
+                "resep_dibahas", "riwayat", "pref")
+
+    def ke_dict(self) -> dict:
+        d = {k: getattr(self, k) for k in self.DISIMPAN}
+        d["alergi"] = sorted(self.alergi)
+        d["riwayat"] = self.riwayat[-6:]  # hanya 6 pesan terakhir yang dikirim ke LLM
+        d["resep_terakhir"] = [int(i) for i in self.resep_terakhir]
+        d["ditampilkan"] = [int(i) for i in self.ditampilkan]
+        d["resep_dibahas"] = None if self.resep_dibahas is None else int(self.resep_dibahas)
+        return d
+
+    def dari_dict(self, d: dict) -> "Sesi":
+        """Data datang dari klien: id resep yang tidak ada dibuang supaya tidak KeyError."""
+        ada = self.bot.resep.index
+        for k in self.DISIMPAN:
+            if k in d and d[k] is not None:
+                setattr(self, k, d[k])
+        self.alergi = set(self.alergi)
+        self.resep_terakhir = [int(i) for i in self.resep_terakhir if i in ada]
+        self.ditampilkan = [int(i) for i in self.ditampilkan if i in ada]
+        if self.resep_dibahas not in ada:
+            self.resep_dibahas = None
+        self.pref = dialog.preferensi("") | (self.pref if isinstance(self.pref, dict) else {})
+        return self
 
     # ------------------------------------------------------------ pencarian
     def _cari_bahan(self, k: int, kecuali: set[int] = frozenset()) -> list[dict]:
@@ -228,6 +275,7 @@ class Sesi:
         b = self.bot
         t = dialog._teks(pesan)
         dimiliki, dihindari = ekstrak_bahan(pesan)
+        dihindari = umum_dihindari(t, dihindari)
         if re.search(r"\balergi\b", t):
             self.alergi |= set(dihindari)
         ada = bool(self.ditampilkan)
@@ -241,7 +289,12 @@ class Sesi:
                            or re.search(dialog.POLA_LAGI, t) or dialog.nomor_rujukan(pesan) is not None
                            or (dialog.tanya_umum(pesan) and dialog.soal_makanan(pesan))
                            or (ada and dialog.jumlah_diminta(pesan))
-                           or dialog.tanya_pengganti(pesan) is not None)
+                           or dialog.tanya_pengganti(pesan) is not None
+                           or (re.search(dialog.POLA_NAMA_MASAKAN, t) and bool(set(t.split()) & b.kata_judul)))
+        if not topik_masak and ada and re.search(POLA_TAKARAN, t):
+            # "garamnya berapa?": bumbu pokok tidak diekstrak sebagai bahan, jadi dicek ke bahan resep yang dibahas
+            bahan_resep = BAHAN_POKOK | (b.bahan_semua(self.resep_dibahas) if self.resep_dibahas is not None else set())
+            topik_masak = bool(set(dialog.tanpa_akhiran(pesan).split()) & {w for x in bahan_resep for w in x.split()})
         if re.search(dialog.POLA_TERIMA_KASIH, t) and not dimiliki:
             return info | {"intent": dialog.UMUM, "jawaban_tetap": JAWABAN_TERIMA_KASIH}
         if re.search(dialog.POLA_SAPA, t) and not dimiliki and len(t.split()) <= 4:
@@ -276,6 +329,8 @@ class Sesi:
         minta_lagi = (re.search(dialog.POLA_LAGI, t)
                       or (dialog.jumlah_diminta(pesan) and not (nama_masakan and dialog.kata_masakan(pesan))))
         if ada and minta_lagi and not dimiliki:
+            if dihindari:  # "gak ada wortel, ada resep lain?": bahan yang tidak ada jangan diabaikan
+                return self._tanpa(info, dihindari, k)
             return self._daftar(info, k, lagi=True)
 
         # 3. Pertanyaan tentang resep yang sedang dibahas
@@ -670,8 +725,11 @@ class Sesi:
                 potongan.append(info["awalan"] + "\n\n")
                 yield potongan[-1]
             if info.get("resep_md"):  # pembuka dicek dulu sebelum ditampilkan
-                asli = "".join(llm.generate_stream(prompt.SYSTEM, self._pesan_llm(info)))
-                aman = self._pembuka_aman(asli, self.resep_dibahas)
+                try:
+                    asli = "".join(llm.generate_stream(prompt.SYSTEM, self._pesan_llm(info)))
+                    aman = self._pembuka_aman(asli, self.resep_dibahas)
+                except Exception:  # LLM mati: resep lengkap dari kode tetap ditampilkan
+                    asli, aman = "", "Ini resep lengkapnya."
                 info["pembuka_diganti"] = aman != asli
                 potongan.append(aman)
                 yield aman

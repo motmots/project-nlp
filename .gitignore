@@ -1,4 +1,4 @@
-# Rahasia (API key)
+﻿# Rahasia (API key)
 .env
 .env.*
 !.env.example
@@ -59,3 +59,6 @@ data/eval/cek_tambahan.html
 data/eval/cek_ulang_bertanda.html
 data/eval/penilaian_llm.html
 data/eval/PANDUAN_CEK_RESEP_BERTANDA.md
+
+.impeccable/
+.taste-skill/

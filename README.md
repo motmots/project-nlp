@@ -117,6 +117,24 @@ python -m streamlit run app.py
 
 Buka `http://localhost:8501`. Pertama kali dibuka, aplikasi memuat data resep dan model sehingga perlu menunggu sebentar.
 
+## Versi website
+
+Hasil akhir dijalankan lokal dengan gemma3:4b (Ollama). Versi Vercel hanya acuan tampilan dan alur kerja yang disepakati kelompok; tampilannya sama persis dengan versi lokal.
+
+Selain Streamlit, ada versi website: `public/` (HTML/CSS/JS tanpa build, mengikuti desain Figma v2) dan `api/index.py` (FastAPI yang membungkus `Chatbot`). Server tidak menyimpan percakapan; status sesi disimpan di browser dan dikirim setiap pesan.
+
+Jalankan lokal dengan gemma3:4b (langkah 3 di atas: `ollama pull gemma3:4b`, `.env` dari `.env.example` tanpa diubah):
+
+```bash
+git pull
+pip install -r api/requirements.txt uvicorn
+uvicorn api.index:app --port 8000     # buka http://localhost:8000
+```
+
+Label "LLM siap" di kiri bawah berarti Ollama menyala dan gemma3:4b sudah diunduh.
+
+Deploy ke Vercel: impor repo, biarkan Framework Preset "Other", lalu isi Environment Variables `LLM_PROVIDER`, `LLM_MODEL`, dan kunci API sesuai `.env.example`. Pengaturan fungsi dan file data ada di `vercel.json`. Tanpa kunci LLM, daftar resep, katalog, dan resep lengkap tetap jalan; hanya jawaban bebas yang tidak tersedia.
+
 ## Cara memakai aplikasi
 
 | Mau apa | Contoh pesan |
