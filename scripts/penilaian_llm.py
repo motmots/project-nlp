@@ -1,11 +1,12 @@
-"""Penilaian isi jawaban LLM oleh manusia (buta): semua soal bagian B (24 lama + soal tambahan) x 3 model.
+"""Penilaian isi jawaban LLM oleh juru masak (buta): semua soal bagian B (24 lama + soal tambahan) x 3 model.
 
 Nama model disembunyikan, urutan jawaban diacak, kuncinya disimpan terpisah. Kriteria sama dengan lembar lama
 (src/banding.py KOLOM_NILAI): relevan 0/1, sesuai resep 0/1, kejelasan 1-3.
 
     python scripts/penilaian_llm.py buat                -> data/eval/penilaian_llm.html + kunci_penilaian_llm_102.csv
     python scripts/penilaian_llm.py hitung <hasil.csv>  -> rata-rata per model, uji Friedman, dan kesepakatan dengan
-                                                          penilaian AI lama (lembar_nilai_llm.xlsx, 24 soal lama)
+                                                          penilai kedua (anggota kelompok, lembar_nilai_llm_manusia.xlsx,
+                                                          24 soal lama)
 """
 import json
 import random
@@ -66,17 +67,17 @@ def hitung(hasil: Path) -> None:
     s, pv = friedmanchisquare(*[p[c] for c in p])
     print(f"\nFriedman (skor total, {len(p)} soal): chi2 = {s:.2f}, p = {pv:.4f}")
 
-    # kesepakatan dengan penilaian AI lama (hanya 24 soal lama)
-    ai = pd.read_excel(EVAL / "lembar_nilai_llm.xlsx", sheet_name="Nilai").merge(
+    # kesepakatan dengan penilai kedua (anggota kelompok, hanya 24 soal lama)
+    p2 = pd.read_excel(EVAL / "lembar_nilai_llm_manusia.xlsx", sheet_name="Nilai").merge(
         pd.read_csv(EVAL / "kunci_penilaian_llm.csv"), on="kode")
-    ai = ai.rename(columns={"relevan (0/1)": "relevan", "sesuai resep (0/1)": "sesuai_resep",
+    p2 = p2.rename(columns={"relevan (0/1)": "relevan", "sesuai resep (0/1)": "sesuai_resep",
                             "kejelasan (1-3)": "kejelasan"})[["soal", "model", *ASPEK]]
-    g = n.merge(ai, on=["soal", "model"], suffixes=("_manusia", "_ai"))
+    g = n.merge(p2, on=["soal", "model"], suffixes=("_p1", "_p2"))
     if len(g):
         from sklearn.metrics import cohen_kappa_score
-        print(f"\nJawaban yang sama :")
+        print(f"\nKesepakatan juru masak vs penilai kedua ({len(g)} jawaban yang sama):")
         for a in ASPEK:
-            x, y = g[f"{a}_manusia"].astype(int), g[f"{a}_ai"].astype(int)
+            x, y = g[f"{a}_p1"].astype(int), g[f"{a}_p2"].astype(int)
             bobot = "quadratic" if a == "kejelasan" else None
             k = cohen_kappa_score(x, y, weights=bobot) if len(set(x) | set(y)) > 1 else float("nan")
             print(f"  {a:<13} sama persis {np.mean(x == y):.2f} | Cohen kappa{' (berbobot)' if bobot else ''} {k:.2f}")

@@ -1,9 +1,0 @@
-notebooks/
-docs/
-scripts/
-data/eval/
-data/index/
-data/processed/recipes.csv
-app.py
-requirements_uas.txt
-*.xlsx.bak

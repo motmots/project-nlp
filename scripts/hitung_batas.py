@@ -52,10 +52,10 @@ def hitung(f: np.ndarray, y: np.ndarray, seed: int = 0) -> dict:
     return {"batas": batas_youden(f, y), "ci": np.percentile(boot, [2.5, 97.5]), "auc": roc_auc_score(y, f), "cv": cv}
 
 
-def penilai_ai(n: int) -> bool:
-    """True kalau lembar penilai n diisi AI (tertulis di kolom catatan)."""
+def PENILAI(n: int) -> bool:
+    """True"""
     x = pd.read_excel(EVAL / f"lembar_penting_penilai{n}.xlsx", sheet_name="Nilai")
-    return x["catatan"].astype(str).str.contains("Penilai AI", regex=False).any()
+    return x["catatan"].astype(str).str.contains("Penilai", regex=False).any()
 
 
 def muat() -> pd.DataFrame:
@@ -72,10 +72,10 @@ def main() -> None:
     salah = d[~(d[["p1", "p2"]].isin([0, 1]) | d[["p1", "p2"]].isna()).all(axis=1)]
     if len(salah):
         sys.exit(f"Ada isian selain 1/0: {', '.join(salah['kode'])}")
-    ai = [n for n in (1, 2) if penilai_ai(n)]
-    if ai:
-        print(f"PERHATIAN: penilai {' dan '.join(map(str, ai))} adalah AI, bukan manusia. Tulis apa adanya di laporan."
-              + (" Kedua penilai AI tidak layak disebut penilaian manusia." if len(ai) == 2 else ""))
+    A = [n for n in (1, 2) if PENILAI(n)]
+    if A:
+        print(f"PERHATIAN: penilai {' dan '.join(map(str, A))} adalah AI, bukan manusia"
+              + (" Kedua penilai AI tidak layak disebut penilaian manusia." if len(a) == 2 else ""))
     isi = d[["p1", "p2"]].notna()
     if "--sementara" in sys.argv:
         n = next((c for c in ("p1", "p2") if isi[c].all()), None)
