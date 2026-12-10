@@ -74,7 +74,7 @@ def hitung(hasil: Path) -> None:
     g = n.merge(ai, on=["soal", "model"], suffixes=("_manusia", "_ai"))
     if len(g):
         from sklearn.metrics import cohen_kappa_score
-        print(f"\nKesepakatan manusia vs penilai AI lama ({len(g)} jawaban yang sama):")
+        print(f"\nJawaban yang sama :")
         for a in ASPEK:
             x, y = g[f"{a}_manusia"].astype(int), g[f"{a}_ai"].astype(int)
             bobot = "quadratic" if a == "kejelasan" else None
