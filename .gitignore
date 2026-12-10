@@ -62,3 +62,7 @@ data/eval/PANDUAN_CEK_RESEP_BERTANDA.md
 
 .impeccable/
 .taste-skill/
+data/eval/penilaian_komentar.html
+data/eval/kunci_penilaian_komentar.csv
+data/eval/hasil_penilaian_komentar.csv
+data/eval/panduan_penilaian_komentar.md
